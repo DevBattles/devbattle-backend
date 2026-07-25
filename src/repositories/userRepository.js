@@ -137,40 +137,70 @@ export const userRepository = {
 
     let profile = null;
     if (user.role === 'teacher') {
-      const [tProfile] = await db.select()
-        .from(teacherProfiles)
-        .leftJoin(colleges, eq(teacherProfiles.collegeId, colleges.id))
-        .leftJoin(departments, eq(teacherProfiles.departmentId, departments.id))
-        .where(eq(teacherProfiles.userId, userId))
-        .limit(1);
+      const [tProfile] = await db.select({
+        id: teacherProfiles.id,
+        userId: teacherProfiles.userId,
+        departmentId: teacherProfiles.departmentId,
+        collegeId: teacherProfiles.collegeId,
+        createdAt: teacherProfiles.createdAt,
+        updatedAt: teacherProfiles.updatedAt,
+        collegeName: colleges.name,
+        departmentName: departments.name,
+      })
+      .from(teacherProfiles)
+      .leftJoin(colleges, eq(teacherProfiles.collegeId, colleges.id))
+      .leftJoin(departments, eq(teacherProfiles.departmentId, departments.id))
+      .where(eq(teacherProfiles.userId, userId))
+      .limit(1);
       if (tProfile) {
         profile = {
-          ...tProfile.teacher_profiles,
-          college: tProfile.colleges,
-          department: tProfile.departments
+          id: tProfile.id,
+          userId: tProfile.userId,
+          departmentId: tProfile.departmentId,
+          collegeId: tProfile.collegeId,
+          collegeName: tProfile.collegeName,
+          departmentName: tProfile.departmentName,
+          createdAt: tProfile.createdAt,
+          updatedAt: tProfile.updatedAt,
         };
       }
     } else if (user.role === 'student') {
-      const [sProfile] = await db.select()
-        .from(studentProfiles)
-        .leftJoin(colleges, eq(studentProfiles.collegeId, colleges.id))
-        .leftJoin(departments, eq(studentProfiles.departmentId, departments.id))
-        .where(eq(studentProfiles.userId, userId))
-        .limit(1);
+      const [sProfile] = await db.select({
+        id: studentProfiles.id,
+        userId: studentProfiles.userId,
+        departmentId: studentProfiles.departmentId,
+        collegeId: studentProfiles.collegeId,
+        batch: studentProfiles.batch,
+        createdAt: studentProfiles.createdAt,
+        updatedAt: studentProfiles.updatedAt,
+        collegeName: colleges.name,
+        departmentName: departments.name,
+      })
+      .from(studentProfiles)
+      .leftJoin(colleges, eq(studentProfiles.collegeId, colleges.id))
+      .leftJoin(departments, eq(studentProfiles.departmentId, departments.id))
+      .where(eq(studentProfiles.userId, userId))
+      .limit(1);
       if (sProfile) {
         profile = {
-          ...sProfile.student_profiles,
-          college: sProfile.colleges,
-          department: sProfile.departments
+          id: sProfile.id,
+          userId: sProfile.userId,
+          departmentId: sProfile.departmentId,
+          collegeId: sProfile.collegeId,
+          batch: sProfile.batch,
+          collegeName: sProfile.collegeName,
+          departmentName: sProfile.departmentName,
+          createdAt: sProfile.createdAt,
+          updatedAt: sProfile.updatedAt,
         };
       }
     }
 
     return { 
       ...user, 
-      profile, 
-      studentProfile: profile, 
-      teacherProfile: profile 
+      profile,
+      studentProfile: user.role === 'student' ? profile : null,
+      teacherProfile: user.role === 'teacher' ? profile : null,
     };
   },
 

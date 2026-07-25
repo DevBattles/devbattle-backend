@@ -2,12 +2,8 @@ import { userRepository } from '../repositories/userRepository.js';
 import { sendSuccess, sendFailure } from '../utils/response.js';
 import logger from '../logger/logger.js';
 import { z } from 'zod';
-
-const updateProfileSchema = z.object({
-  bio: z.string().max(1000).optional().nullable(),
-  location: z.string().max(255).optional().nullable(),
-  website: z.string().max(255).optional().nullable(),
-});
+import bcrypt from 'bcryptjs';
+import { updateProfileSchema } from '../validation/profile.js';
 
 const updateSettingsSchema = z.object({
   emailNotifications: z.boolean().optional(),
@@ -101,8 +97,27 @@ export const userController = {
    */
   async changePassword(req, res, next) {
     try {
-      return sendSuccess(res, 200, 'Password changed successfully');
+      const { oldPassword, newPassword } = req.body;
+      if (!oldPassword || !newPassword) {
+        return sendFailure(res, 400, 'Both old and new password are required');
+      }
+      const user = await userRepository.findById(req.user.id);
+      if (!user || !user.passwordHash) {
+        return sendFailure(res, 400, 'Password change not available for this account');
+      }
+      const isValid = await bcrypt.compare(oldPassword, user.passwordHash);
+      if (!isValid) {
+        return sendFailure(res, 401, 'Old password is incorrect');
+      }
+      const salt = await bcrypt.genSalt(10);
+      const newHash = await bcrypt.hash(newPassword, salt);
+      const updatedUser = await userRepository.updateUserProfile(req.user.id, {
+        passwordHash: newHash,
+      });
+      const { passwordHash, ...safeUser } = updatedUser;
+      return sendSuccess(res, 200, 'Password changed successfully', safeUser);
     } catch (error) {
+      logger.error('Error in userController.changePassword', { error: error.message, userId: req.user?.id });
       next(error);
     }
   }

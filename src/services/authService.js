@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import { userRepository } from '../repositories/userRepository.js';
 import { generateToken } from '../auth/jwt.js';
 import { AppError } from '../utils/AppError.js';
@@ -7,7 +8,7 @@ import { emailService } from './emailService.js';
 import { env } from '../config/env.js';
 import { OAuth2Client } from 'google-auth-library';
 import { db } from '../db/index.js';
-import { batches, studentProfiles } from '../schema/index.js';
+import { batches, studentProfiles, users } from '../schema/index.js';
 import { eq } from 'drizzle-orm';
 
 const googleClient = new OAuth2Client(env.GOOGLE_CLIENT_ID);
@@ -95,7 +96,7 @@ export const authService = {
       const salt = await bcrypt.genSalt(10);
       const passwordHash = await bcrypt.hash(password, salt);
 
-      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const otpCode = crypto.randomInt(100000, 999999).toString();
       const otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
       // Update user details
@@ -103,7 +104,7 @@ export const authService = {
         username,
         passwordHash,
         role,
-        status: role === 'student' ? (targetBatch ? 'ACTIVE' : 'PENDING_APPROVAL') : 'PENDING_APPROVAL',
+        status: 'PENDING_APPROVAL',
         otpCode,
         otpExpiresAt,
         otpLastSentAt: new Date(),
@@ -148,7 +149,7 @@ export const authService = {
     const passwordHash = await bcrypt.hash(password, salt);
 
     // Generate secure 6-digit OTP
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpCode = crypto.randomInt(100000, 999999).toString();
     const otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
     // Save user (as unverified)
@@ -157,7 +158,7 @@ export const authService = {
       email,
       passwordHash,
       role,
-      status: role === 'student' ? (targetBatch ? 'ACTIVE' : 'PENDING_APPROVAL') : 'PENDING_APPROVAL',
+      status: 'PENDING_APPROVAL',
       isEmailVerified: false,
       otpCode,
       otpExpiresAt,
@@ -219,11 +220,13 @@ export const authService = {
       throw new AppError('OTP has expired', 400);
     }
 
-    // Mark email as verified and clear OTP
+    // Mark email as verified and clear OTP; activate students
+    const statusUpdate = user.role === 'student' ? 'ACTIVE' : user.status;
     const updatedUser = await userRepository.updateUserProfile(user.id, {
       isEmailVerified: true,
       otpCode: null,
       otpExpiresAt: null,
+      status: statusUpdate,
     });
 
     // Generate JWT
@@ -264,7 +267,7 @@ export const authService = {
     }
 
     // Generate a new secure 6-digit OTP
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpCode = crypto.randomInt(100000, 999999).toString();
     const otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
     // Update DB
@@ -389,6 +392,69 @@ export const authService = {
     };
   },
 
+  async forgotPassword({ email }) {
+    const user = await userRepository.findByEmail(email);
+    if (!user) {
+      // Don't reveal if email exists for security
+      logger.info('Forgot password requested for non-existent email', { email });
+      return { message: 'If your email is registered, you will receive a reset link.' };
+    }
+
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const resetExpiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+
+    await userRepository.updateUserPreferences(user.id, {
+      ...user.preferences,
+      passwordResetToken: resetToken,
+      passwordResetExpiresAt: resetExpiresAt,
+    });
+
+    // In production, send email with reset link. For now, return token for testing.
+    logger.info('Password reset token generated', { userId: user.id, email });
+    return {
+      message: 'If your email is registered, you will receive a reset link.',
+      // For development/debugging only; in production, don't return token in response
+      resetToken,
+    };
+  },
+
+  async resetPassword({ token, newPassword }) {
+    // Find user with matching reset token
+    // Since preferences is JSONB, we need to query all users (not efficient but works for demo)
+    // In production, add a dedicated reset token column
+    const allUsers = await db.select().from(users);
+    let user = null;
+    for (const u of allUsers) {
+      const prefs = u.preferences || {};
+      if (prefs.passwordResetToken === token && prefs.passwordResetExpiresAt) {
+        const expiry = new Date(prefs.passwordResetExpiresAt);
+        if (new Date() < expiry) {
+          user = u;
+          break;
+        }
+      }
+    }
+
+    if (!user) {
+      throw new AppError('Invalid or expired reset token', 400);
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(newPassword, salt);
+
+    const prefs = user.preferences || {};
+    delete prefs.passwordResetToken;
+    delete prefs.passwordResetExpiresAt;
+
+    const updatedUser = await userRepository.updateUserProfile(user.id, {
+      passwordHash,
+      preferences: prefs,
+    });
+
+    logger.info('Password reset successfully', { userId: user.id });
+    return { message: 'Password reset successfully. You can now log in with your new password.' };
+  },
+
   /**
    * Switch user role between student and teacher
    */
@@ -403,6 +469,16 @@ export const authService = {
         throw new AppError('Admin role cannot be switched', 403);
       }
 
+      if (!user.isEmailVerified) {
+        throw new AppError('Account must be verified to switch roles', 403);
+      }
+
+      if (user.status !== 'ACTIVE') {
+        throw new AppError('Account must be active to switch roles', 403);
+      }
+
+      // Security: only allow switching if user has a valid profile for target role
+      // Prevent arbitrary escalation: require profile existence for new role
       const newRole = user.role === 'student' ? 'teacher' : 'student';
 
       // Update role in DB

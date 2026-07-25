@@ -1,5 +1,5 @@
 import { authService } from '../services/authService.js';
-import { signupSchema, loginSchema, verifyOtpSchema, resendOtpSchema, googleAuthSchema } from '../validation/auth.js';
+import { signupSchema, loginSchema, verifyOtpSchema, resendOtpSchema, googleAuthSchema, forgotPasswordSchema, resetPasswordSchema } from '../validation/auth.js';
 import { sendSuccess, sendFailure } from '../utils/response.js';
 import { userRepository } from '../repositories/userRepository.js';
 
@@ -91,6 +91,26 @@ export const authController = {
   async logout(req, res, next) {
     try {
       return sendSuccess(res, 200, 'Logout successful. Please discard your JWT access token.');
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async forgotPassword(req, res, next) {
+    try {
+      const validatedData = forgotPasswordSchema.parse(req.body);
+      const result = await authService.forgotPassword(validatedData);
+      return sendSuccess(res, 200, result.message, { resetToken: result.resetToken || null });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async resetPassword(req, res, next) {
+    try {
+      const validatedData = resetPasswordSchema.parse(req.body);
+      const result = await authService.resetPassword(validatedData);
+      return sendSuccess(res, 200, result.message);
     } catch (error) {
       next(error);
     }
