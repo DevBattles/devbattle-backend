@@ -115,8 +115,8 @@ export const workspaceService = {
   async createFile(fileData, userId) {
     try {
       // Validate required fields
-      if (!fileData.projectId || !fileData.fileName || !fileData.language || !fileData.content) {
-        throw new AppError('Missing required fields: projectId, fileName, language, content', 400);
+      if (!fileData.projectId || !fileData.fileName || !fileData.language) {
+        throw new AppError('Missing required fields: projectId, fileName, language', 400);
       }
 
       // Check if user owns the project

@@ -187,7 +187,7 @@ export const homeworkRepository = {
       })
       .from(homeworkAssignments)
       .innerJoin(homeworks, eq(homeworkAssignments.homeworkId, homeworks.id))
-      .where(or(...queryConditions))
+      .where(queryConditions.length > 0 ? and(...queryConditions) : undefined)
       .orderBy(desc(homeworks.dueDate))
       .limit(take)
       .offset(skip);

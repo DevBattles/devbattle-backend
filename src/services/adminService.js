@@ -95,7 +95,7 @@ export const adminService = {
       id: t.id,
       username: t.username,
       email: t.email,
-      isApproved: t.isApproved,
+      isApproved: t.status === 'ACTIVE',
       profile: t.profile
     }));
   },
@@ -109,7 +109,7 @@ export const adminService = {
       id: t.id,
       username: t.username,
       email: t.email,
-      isApproved: t.isApproved,
+      isApproved: t.status === 'ACTIVE',
       createdAt: t.createdAt,
       profile: t.profile
     }));
